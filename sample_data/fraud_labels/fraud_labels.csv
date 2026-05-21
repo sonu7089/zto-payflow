@@ -1,0 +1,15 @@
+txn_id,label,fraud_type,label_source,label_date,reviewer_id
+TXN-20240115-012,fraud,card_fraud,chargeback,2024-02-16,
+TXN-20240115-005,fraud,account_takeover,manual_review,2024-02-20,REV-001
+TXN-20240115-006,fraud,account_takeover,manual_review,2024-02-20,REV-001
+TXN-20240115-014,not_fraud,,manual_review,2024-02-25,REV-002
+TXN-20240115-001,not_fraud,,ml_confirmed,2024-03-01,
+TXN-20240115-003,not_fraud,,ml_confirmed,2024-03-01,
+TXN-20240115-009,fraud,friendly_fraud,chargeback,2024-03-05,
+TXN-20240115-015,fraud,card_fraud,manual_review,2024-03-10,REV-003
+TXN-20240116-003,fraud,account_takeover,manual_review,2024-03-15,REV-001
+TXN-20240116-004,fraud,account_takeover,manual_review,2024-03-15,REV-001
+TXN-20240116-013,fraud,merchant_fraud,manual_review,2024-03-18,REV-002
+TXN-20240116-010,not_fraud,,ml_confirmed,2024-03-20,
+TXN-20240116-001,not_fraud,,ml_confirmed,2024-03-20,
+TXN-20240116-002,not_fraud,,ml_confirmed,2024-03-20,

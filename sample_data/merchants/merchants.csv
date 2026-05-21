@@ -1,0 +1,19 @@
+merchant_id,merchant_name,mcc_code,risk_category,onboarding_date,country,is_verified,valid_from,valid_to,is_current
+MER-001,TechStore Electronics,5732,low,2022-01-15,US,true,2022-01-15T00:00:00Z,,true
+MER-002,GlobalTrade Ltd,5999,medium,2021-06-01,GB,true,2021-06-01T00:00:00Z,2023-12-31T23:59:59Z,false
+MER-002,GlobalTrade Ltd,5999,high,2021-06-01,GB,true,2024-01-01T00:00:00Z,,true
+MER-003,London Coffee House,5812,low,2022-03-20,GB,true,2022-03-20T00:00:00Z,,true
+MER-004,QuickTransfer MX,6012,high,2023-01-10,MX,true,2023-01-10T00:00:00Z,,true
+MER-005,Berlin Fashion,5651,low,2021-11-05,DE,true,2021-11-05T00:00:00Z,,true
+MER-006,Mexico Remittance,6012,medium,2022-08-15,MX,true,2022-08-15T00:00:00Z,2024-01-10T23:59:59Z,false
+MER-006,Mexico Remittance,6012,critical,2022-08-15,MX,true,2024-01-11T00:00:00Z,,true
+MER-007,Paris Boutique,5691,low,2023-02-28,FR,true,2023-02-28T00:00:00Z,,true
+MER-008,FastFood USA,5814,low,2020-05-01,US,true,2020-05-01T00:00:00Z,,true
+MER-009,Tokyo Electronics,5732,low,2022-09-10,JP,true,2022-09-10T00:00:00Z,,true
+MER-010,US Retail Chain,5311,low,2019-01-01,US,true,2019-01-01T00:00:00Z,,true
+MER-011,Swiss Banking Services,6011,medium,2021-04-15,CH,true,2021-04-15T00:00:00Z,,true
+MER-012,Sydney Goods,5399,low,2022-07-20,AU,true,2022-07-20T00:00:00Z,,true
+MER-013,Mumbai Marketplace,5411,low,2023-03-01,IN,true,2023-03-01T00:00:00Z,,true
+MER-014,Crypto Exchange Inc,6051,critical,2023-06-15,US,false,2023-06-15T00:00:00Z,,true
+MER-015,Eastern Trade Corp,5999,critical,2022-02-01,RU,false,2022-02-01T00:00:00Z,,true
+MER-016,Singapore Trading,5999,medium,2021-12-01,SG,true,2021-12-01T00:00:00Z,,true
