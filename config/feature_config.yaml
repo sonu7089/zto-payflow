@@ -1,0 +1,41 @@
+features:
+  velocity:
+    window_1h_seconds: 3600
+    window_24h_seconds: 86400
+    window_7d_seconds: 604800
+    window_30d_seconds: 2592000
+
+  risk_indicators:
+    high_risk_mcc_codes: ['6012', '6051', '5999', '7995']
+    merchant_risk_mapping:
+      low: 1
+      medium: 2
+      high: 3
+      critical: 4
+    device_risk_weights:
+      is_emulator: 40
+      is_rooted: 30
+      device_type_unknown: 15
+      shared_device: 15
+
+  anomaly_detection:
+    exchange_rate_deviation_pct: 0.10
+    duplicate_txn_window_seconds: 60
+    round_amount_thresholds: [100, 500, 1000, 5000, 10000]
+
+compliance:
+  aml_threshold_usd: 10000
+  structuring_min_txn_count: 3
+  structuring_window_hours: 24
+  high_risk_countries: ['RU', 'IR', 'KP', 'SY', 'CU', 'VE', 'MM', 'BY']
+
+data_quality:
+  null_threshold_pct: 0.0
+  freshness_max_hours: 4
+  anomaly_deviation_pct: 0.10
+
+spark:
+  shuffle_partitions: 4          # local mode; override in production
+  timezone: "UTC"
+  adaptive_query_execution: true
+  broadcast_threshold_mb: 100

@@ -1,0 +1,6 @@
+mode: glue
+paths:
+  raw: s3://user2-payflow-pipeline/raw
+  staged: s3://user2-payflow-pipeline/staged
+  output: s3://user2-payflow-pipeline/output
+  quarantine: s3://user2-payflow-pipeline/quarantine

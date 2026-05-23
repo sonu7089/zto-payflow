@@ -1,0 +1,6 @@
+mode: local
+paths:
+  raw: ./sample_data
+  staged: ./output/staged
+  output: ./output
+  quarantine: ./output/quarantine

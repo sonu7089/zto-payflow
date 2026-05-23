@@ -1,0 +1,10 @@
+output/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+.venv/
+.terraform/
+*.tfstate
+*.tfstate.backup
+.coverage
