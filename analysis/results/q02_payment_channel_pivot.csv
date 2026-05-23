@@ -1,0 +1,5 @@
+payment_method_type,mobile_app_count,mobile_app_volume,web_count,web_volume,api_count,api_volume,pos_count,pos_volume
+card,8,3177.62,5,3602.15,2,-249.99,3,417.24
+wallet,2,1090.65,0,,4,37000.00,0,
+bank_transfer,1,2500.00,2,1888.29,2,27500.00,0,
+crypto,1,50.00,0,,0,,0,
