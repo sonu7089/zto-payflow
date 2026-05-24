@@ -14,23 +14,56 @@ def get_config(env: str = "local") -> dict:
     lib_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.abspath(os.path.join(lib_dir, "..", ".."))
     
-    env_file = os.path.join(project_root, "config", "environments", f"{env}.yaml")
-    feature_file = os.path.join(project_root, "config", "feature_config.yaml")
-    
     config = {}
-    if os.path.exists(feature_file):
-        with open(feature_file, "r") as f:
-            config.update(yaml.safe_load(f) or {})
+    
+    # Check if we are running inside a zip archive (e.g. AWS Glue --extra-py-files)
+    if ".zip" in __file__:
+        import zipfile
+        # Extract the path to the zip file itself
+        parts = __file__.replace("\\", "/").split(".zip")
+        zip_path = parts[0] + ".zip"
+        
+        try:
+            with zipfile.ZipFile(zip_path, "r") as z:
+                # Read feature config
+                try:
+                    feature_content = z.read("config/feature_config.yaml").decode("utf-8")
+                    config.update(yaml.safe_load(feature_content) or {})
+                except KeyError:
+                    pass
+                # Read env-specific config
+                try:
+                    env_content = z.read(f"config/environments/{env}.yaml").decode("utf-8")
+                    env_config = yaml.safe_load(env_content) or {}
+                    for key, val in env_config.items():
+                        if isinstance(val, dict) and key in config:
+                            config[key].update(val)
+                        else:
+                            config[key] = val
+                except KeyError:
+                    pass
+        except Exception as e:
+            # Fall back to standard filesystem if zip read fails
+            pass
             
-    if os.path.exists(env_file):
-        with open(env_file, "r") as f:
-            env_config = yaml.safe_load(f) or {}
-            for key, val in env_config.items():
-                if isinstance(val, dict) and key in config:
-                    config[key].update(val)
-                else:
-                    config[key] = val
-                    
+    # If config is still empty, fall back to standard file-system path reading
+    if not config:
+        env_file = os.path.join(project_root, "config", "environments", f"{env}.yaml")
+        feature_file = os.path.join(project_root, "config", "feature_config.yaml")
+        
+        if os.path.exists(feature_file):
+            with open(feature_file, "r") as f:
+                config.update(yaml.safe_load(f) or {})
+                
+        if os.path.exists(env_file):
+            with open(env_file, "r") as f:
+                env_config = yaml.safe_load(f) or {}
+                for key, val in env_config.items():
+                    if isinstance(val, dict) and key in config:
+                        config[key].update(val)
+                    else:
+                        config[key] = val
+                        
     # Resolve relative paths in local mode to be absolute relative to the project root
     if config.get("mode") == "local" and "paths" in config:
         for k, v in config["paths"].items():

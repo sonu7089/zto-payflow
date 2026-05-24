@@ -53,13 +53,17 @@ py -3.10 -m pytest
    terraform apply -auto-approve
    ```
 
-### Step 2: Upload PySpark Scripts & Schemas
-1. Pack and upload pipeline files to the staged bucket (`user2-payflow-staged`):
-   ```bash
-   aws s3 cp src/ s3://user2-payflow-staged/src/ --recursive --profile interview
-   aws s3 cp config/ s3://user2-payflow-staged/config/ --recursive --profile interview
-   ```
-2. Upload the Glue wrapper scripts (`glue_stageN.py`) to `s3://user2-payflow-staged/scripts/`.
+### Step 2: Package and Deploy to AWS Glue
+To compile the package, upload assets, and provision the Glue database, crawler, and all 6 stages, run the deployment script from the project root:
+```bash
+py -3.10 scratch/deploy_glue.py
+```
+This automated script will:
+- Bundle `src/` and `config/` into `src.zip`.
+- Upload `src.zip` and all Glue wrapper scripts to `s3://user2-payflow-pipeline/scripts/`.
+- Provision the Glue Catalog databases (`user2_payflow_db`).
+- Create or update the 6 Glue ETL job definitions configured for AWS execution.
+- Create or update the Glue Crawler (`user2-output-crawler`) to index the pipeline outputs.
 
 ### Step 3: Triggering Pipeline via Step Functions
 - Execution is orchestrated by the Step Functions state machine (`user2-payflow-analytics-pipeline`).

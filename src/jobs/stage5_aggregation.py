@@ -3,6 +3,7 @@ import logging
 from typing import Dict
 from pyspark.sql import SparkSession, DataFrame
 from pyspark.sql import functions as F
+from pyspark.sql.window import Window
 from src.lib.data_quality import DataQualityEngine
 
 logger = logging.getLogger(__name__)
@@ -100,7 +101,24 @@ def compute_merchant_daily_aggregates(enriched_df: DataFrame) -> DataFrame:
     
     prepared_df = enriched_df.withColumnRenamed("txn_date", "agg_date")
     
-    # Perform aggregation with CUBE
+    # 1. Compute the top source country for all CUBE grouping combinations (since Spark < 3.4.0 doesn't have mode())
+    country_counts = (
+        prepared_df
+        .cube("merchant_id", "agg_date", "source_country")
+        .count()
+        .filter(F.col("source_country").isNotNull())
+    )
+    
+    w = Window.partitionBy("merchant_id", "agg_date").orderBy(F.desc("count"), F.asc("source_country"))
+    
+    top_countries = (
+        country_counts
+        .withColumn("rn", F.row_number().over(w))
+        .filter(F.col("rn") == 1)
+        .select("merchant_id", "agg_date", F.col("source_country").alias("top_source_country"))
+    )
+
+    # Perform aggregation with CUBE (excluding mode)
     agg_df = (
         prepared_df
         .cube("merchant_id", "agg_date")
@@ -112,9 +130,22 @@ def compute_merchant_daily_aggregates(enriched_df: DataFrame) -> DataFrame:
             F.countDistinct("user_id").alias("unique_users"),
             F.sum(F.when(F.col("txn_type") == "chargeback", 1).otherwise(0)).alias("chargeback_count"),
             F.sum(F.when(F.col("txn_type") == "refund", 1).otherwise(0)).alias("refund_count"),
-            F.countDistinct("source_country").alias("unique_source_countries"),
-            F.expr("mode(source_country)").alias("top_source_country")
+            F.countDistinct("source_country").alias("unique_source_countries")
         )
+    )
+    
+    # Null-safe join to enrich with the precomputed top_source_country
+    agg_alias = agg_df.alias("a")
+    top_alias = top_countries.alias("t")
+    
+    join_cond = (
+        (F.col("a.merchant_id").eqNullSafe(F.col("t.merchant_id"))) &
+        (F.col("a.agg_date").eqNullSafe(F.col("t.agg_date")))
+    )
+    
+    agg_df = agg_alias.join(top_alias, join_cond, "left").select(
+        "a.*",
+        "t.top_source_country"
     )
     
     # Compute rates

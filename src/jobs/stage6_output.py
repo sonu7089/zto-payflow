@@ -186,9 +186,21 @@ def write_dq_summary_csv(dq_df: DataFrame, csv_output_path: str) -> None:
     """Writes a human-readable summary of data quality metrics to CSV."""
     rows = dq_df.select("check_name", "source_table", "records_checked", "records_failed", "pass_rate", "threshold", "status").collect()
     
-    os.makedirs(os.path.dirname(csv_output_path), exist_ok=True)
-    with open(csv_output_path, mode="w", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
+    # Check if the path is an S3 URI
+    if csv_output_path.startswith("s3://") or csv_output_path.startswith("s3a://"):
+        import urllib.parse
+        import io
+        import boto3
+        
+        # Normalize to s3:// prefix
+        clean_path = csv_output_path.replace("s3a://", "s3://")
+        parsed = urllib.parse.urlparse(clean_path)
+        bucket = parsed.netloc
+        key = parsed.path.lstrip("/")
+        
+        # Write to memory buffer
+        csv_buffer = io.StringIO()
+        writer = csv.writer(csv_buffer)
         writer.writerow(["check_name", "source_table", "records_checked", "records_failed", "pass_rate", "threshold", "status"])
         for r in rows:
             writer.writerow([
@@ -200,6 +212,25 @@ def write_dq_summary_csv(dq_df: DataFrame, csv_output_path: str) -> None:
                 f"{r['threshold']:.4f}",
                 r["status"]
             ])
+            
+        # Upload to S3
+        s3 = boto3.client("s3")
+        s3.put_object(Bucket=bucket, Key=key, Body=csv_buffer.getvalue())
+    else:
+        os.makedirs(os.path.dirname(csv_output_path), exist_ok=True)
+        with open(csv_output_path, mode="w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(["check_name", "source_table", "records_checked", "records_failed", "pass_rate", "threshold", "status"])
+            for r in rows:
+                writer.writerow([
+                    r["check_name"],
+                    r["source_table"],
+                    r["records_checked"],
+                    r["records_failed"],
+                    f"{r['pass_rate']:.4f}",
+                    f"{r['threshold']:.4f}",
+                    r["status"]
+                ])
 
 def run_stage_6(spark: SparkSession, input_path: str, output_path: str, config: dict) -> None:
     """Stage 6: Outputs compliance reporting, reconciliation, and DQ consolidation.
