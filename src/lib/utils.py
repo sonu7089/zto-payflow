@@ -73,3 +73,25 @@ def get_spark_session(app_name: str, config_overrides: dict = None) -> SparkSess
             builder = builder.config(k, v)
             
     return builder.getOrCreate()
+
+def get_paths(mode: str) -> dict:
+    """Returns the paths configuration for the specified execution mode.
+    
+    Args:
+        mode: The execution mode ('local' or 'glue').
+        
+    Returns:
+        dict: A dictionary of paths containing 'raw', 'staged', 'output', and 'quarantine'.
+        
+    Raises:
+        ValueError: If mode is not 'local' or 'glue'.
+    """
+    if mode == "local":
+        config = get_config("local")
+    elif mode == "glue":
+        config = get_config("production")
+    else:
+        raise ValueError(f"Unknown mode: {mode}. Must be 'local' or 'glue'.")
+        
+    return config["paths"]
+
