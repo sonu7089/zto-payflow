@@ -9,3 +9,8 @@ __pycache__/
 *.tfstate.backup
 .coverage
 src.zip
+
+# Credentials
+user2_credentials.csv
+user2_credentials.txt
+*credentials*
