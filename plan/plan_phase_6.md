@@ -9,7 +9,7 @@ Configure AWS CLI, create S3 bucket, upload data/scripts, establish dual-mode co
 
 ```bash
 aws configure --profile interview
-# Key: PLACEHOLDER_AWS_ACCESS_KEY_ID / Secret: (from credentials) / Region: us-west-2
+# Key: <PLACEHOLDER_AWS_ACCESS_KEY_ID> / Secret: (from credentials) / Region: us-west-2
 aws sts get-caller-identity --profile interview
 ```
 

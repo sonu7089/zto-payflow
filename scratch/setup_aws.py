@@ -10,8 +10,8 @@ def setup_aws_credentials():
     
     # Credentials contents
     credentials_content = """[interview]
-aws_access_key_id = PLACEHOLDER_AWS_ACCESS_KEY_ID
-aws_secret_access_key = PLACEHOLDER_AWS_SECRET_ACCESS_KEY
+aws_access_key_id = <PLACEHOLDER_AWS_ACCESS_KEY_ID>
+aws_secret_access_key = <PLACEHOLDER_AWS_SECRET_ACCESS_KEY>
 """
     
     # Config contents
