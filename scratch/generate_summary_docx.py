@@ -1,260 +1,987 @@
-import os
+"""Generate the PayFlow final submission summary as a polished DOCX artifact."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Iterable, Sequence
+
 import docx
-from docx.shared import Inches, Pt, RGBColor
+from docx.enum.section import WD_SECTION_START
+from docx.enum.table import WD_ALIGN_VERTICAL, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
+from docx.shared import Inches, Pt, RGBColor
 
-def set_cell_margins(cell, top=100, bottom=100, left=150, right=150):
-    """Set inner margins for a table cell in twentieths of a point (dxa)."""
-    tcPr = cell._tc.get_or_add_tcPr()
-    tcMar = OxmlElement('w:tcMar')
-    for m, val in [('top', top), ('bottom', bottom), ('left', left), ('right', right)]:
-        node = OxmlElement(f'w:{m}')
-        node.set(qn('w:w'), str(val))
-        node.set(qn('w:type'), 'dxa')
-        tcMar.append(node)
-    tcPr.append(tcMar)
 
-def set_cell_background(cell, color_hex):
-    """Set the background color of a cell."""
-    shading_elm = parse_xml(f'<w:shd {nsdecls("w")} w:fill="{color_hex}"/>')
-    cell._tc.get_or_add_tcPr().append(shading_elm)
+LOGGER = logging.getLogger(__name__)
 
-def add_heading_styled(doc, text, level, space_before=12, space_after=6):
-    """Adds a heading with consistent spacing and styling."""
-    heading = doc.add_paragraph(text, style=f'Heading {level}')
-    heading.paragraph_format.space_before = Pt(space_before)
-    heading.paragraph_format.space_after = Pt(space_after)
-    heading.paragraph_format.keep_with_next = True
-    
-    # Custom colors/sizes
-    run = heading.runs[0]
-    run.font.name = 'Helvetica'
-    if level == 1:
-        run.font.size = Pt(18)
-        run.font.color.rgb = RGBColor(12, 35, 64) # Navy/Slate
-        run.bold = True
-    elif level == 2:
-        run.font.size = Pt(14)
-        run.font.color.rgb = RGBColor(70, 80, 95) # Muted blue/grey
-        run.bold = True
-    elif level == 3:
-        run.font.size = Pt(11.5)
-        run.font.color.rgb = RGBColor(100, 110, 120)
-        run.bold = True
-    return heading
+OUTPUT_PATH = Path("docs") / "submission_summary.docx"
+PREPARED_DATE = "May 24, 2026"
 
-def main():
-    doc = docx.Document()
-    
-    # Page setup
+COLOR_NAVY = "0C2340"
+COLOR_BLUE = "1F5E8C"
+COLOR_GREEN = "2E7D32"
+COLOR_AMBER = "B7791F"
+COLOR_LIGHT_BLUE = "EAF3F8"
+COLOR_LIGHT_GREEN = "EAF6ED"
+COLOR_LIGHT_AMBER = "FFF7E6"
+COLOR_LIGHT_GRAY = "F4F6F8"
+COLOR_MID_GRAY = "6B7280"
+COLOR_BORDER = "D5DCE3"
+COLOR_WHITE = "FFFFFF"
+
+
+def hex_to_rgb(color_hex: str) -> RGBColor:
+    """Convert a six-character hex color string to a python-docx RGBColor."""
+    color_hex = color_hex.replace("#", "")
+    return RGBColor(int(color_hex[0:2], 16), int(color_hex[2:4], 16), int(color_hex[4:6], 16))
+
+
+def set_cell_shading(cell: docx.table._Cell, color_hex: str) -> None:
+    """Apply a background fill to a table cell."""
+    shading = parse_xml(f'<w:shd {nsdecls("w")} w:fill="{color_hex}"/>')
+    cell._tc.get_or_add_tcPr().append(shading)
+
+
+def set_cell_margins(
+    cell: docx.table._Cell,
+    top: int = 120,
+    bottom: int = 120,
+    left: int = 150,
+    right: int = 150,
+) -> None:
+    """Set cell padding in twentieths of a point."""
+    tc_pr = cell._tc.get_or_add_tcPr()
+    tc_mar = tc_pr.first_child_found_in("w:tcMar")
+    if tc_mar is None:
+        tc_mar = OxmlElement("w:tcMar")
+        tc_pr.append(tc_mar)
+
+    for margin_name, margin_value in {
+        "top": top,
+        "bottom": bottom,
+        "left": left,
+        "right": right,
+    }.items():
+        node = tc_mar.find(qn(f"w:{margin_name}"))
+        if node is None:
+            node = OxmlElement(f"w:{margin_name}")
+            tc_mar.append(node)
+        node.set(qn("w:w"), str(margin_value))
+        node.set(qn("w:type"), "dxa")
+
+
+def set_cell_width(cell: docx.table._Cell, width_inches: float) -> None:
+    """Set the preferred width for a table cell."""
+    width = Inches(width_inches)
+    cell.width = width
+    tc_pr = cell._tc.get_or_add_tcPr()
+    tc_w = tc_pr.first_child_found_in("w:tcW")
+    if tc_w is None:
+        tc_w = OxmlElement("w:tcW")
+        tc_pr.append(tc_w)
+    tc_w.set(qn("w:w"), str(int(width_inches * 1440)))
+    tc_w.set(qn("w:type"), "dxa")
+
+
+def set_table_borders(table: docx.table.Table, color_hex: str = COLOR_BORDER, size: str = "4") -> None:
+    """Apply light borders to all sides and internal grid lines of a table."""
+    tbl_pr = table._tbl.tblPr
+    borders = parse_xml(
+        f"""
+        <w:tblBorders {nsdecls("w")}>
+            <w:top w:val="single" w:sz="{size}" w:space="0" w:color="{color_hex}"/>
+            <w:left w:val="single" w:sz="{size}" w:space="0" w:color="{color_hex}"/>
+            <w:bottom w:val="single" w:sz="{size}" w:space="0" w:color="{color_hex}"/>
+            <w:right w:val="single" w:sz="{size}" w:space="0" w:color="{color_hex}"/>
+            <w:insideH w:val="single" w:sz="{size}" w:space="0" w:color="{color_hex}"/>
+            <w:insideV w:val="single" w:sz="{size}" w:space="0" w:color="{color_hex}"/>
+        </w:tblBorders>
+        """
+    )
+    tbl_pr.append(borders)
+
+
+def set_table_widths(table: docx.table.Table, widths: Sequence[float]) -> None:
+    """Set table column widths for all rows."""
+    table.autofit = False
+    for row in table.rows:
+        for idx, width in enumerate(widths):
+            if idx < len(row.cells):
+                set_cell_width(row.cells[idx], width)
+
+
+def set_repeat_table_header(row: docx.table._Row) -> None:
+    """Mark a table row as a repeating header row in Word."""
+    tr_pr = row._tr.get_or_add_trPr()
+    tbl_header = OxmlElement("w:tblHeader")
+    tbl_header.set(qn("w:val"), "true")
+    tr_pr.append(tbl_header)
+
+
+def set_keep_with_next(paragraph: docx.text.paragraph.Paragraph) -> None:
+    """Keep a paragraph with the next paragraph where supported by Word."""
+    paragraph.paragraph_format.keep_with_next = True
+
+
+def clear_cell(cell: docx.table._Cell) -> None:
+    """Remove the default text content from a table cell."""
+    for paragraph in cell.paragraphs:
+        paragraph.clear()
+
+
+def add_cell_text(
+    cell: docx.table._Cell,
+    text: str,
+    bold: bool = False,
+    color_hex: str = "222222",
+    size: float = 9.0,
+    font_name: str = "Arial",
+    alignment: WD_ALIGN_PARAGRAPH = WD_ALIGN_PARAGRAPH.LEFT,
+) -> None:
+    """Add a single formatted text run to a cell."""
+    clear_cell(cell)
+    paragraph = cell.paragraphs[0]
+    paragraph.alignment = alignment
+    paragraph.paragraph_format.space_after = Pt(0)
+    paragraph.paragraph_format.line_spacing = 1.08
+    run = paragraph.add_run(text)
+    run.bold = bold
+    run.font.name = font_name
+    run.font.size = Pt(size)
+    run.font.color.rgb = hex_to_rgb(color_hex)
+    cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+
+
+def apply_row_text_style(
+    row: docx.table._Row,
+    bold: bool = False,
+    color_hex: str = "222222",
+    size: float = 9.0,
+) -> None:
+    """Apply font style to every paragraph run in a table row."""
+    for cell in row.cells:
+        for paragraph in cell.paragraphs:
+            paragraph.paragraph_format.space_after = Pt(0)
+            paragraph.paragraph_format.line_spacing = 1.08
+            for run in paragraph.runs:
+                run.bold = bold
+                run.font.name = "Arial"
+                run.font.size = Pt(size)
+                run.font.color.rgb = hex_to_rgb(color_hex)
+
+
+def configure_document(doc: docx.Document) -> None:
+    """Configure page geometry, default styles, headings, and footers."""
     section = doc.sections[0]
-    section.top_margin = Inches(1)
-    section.bottom_margin = Inches(1)
-    section.left_margin = Inches(1)
-    section.right_margin = Inches(1)
-    
-    # Style defaults
-    style = doc.styles['Normal']
-    font = style.font
-    font.name = 'Arial'
-    font.size = Pt(10.5)
-    font.color.rgb = RGBColor(30, 30, 30)
-    
-    # Title / Header
-    p_title = doc.add_paragraph()
-    p_title.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_title.paragraph_format.space_after = Pt(24)
-    run_title = p_title.add_run("PayFlow Financial Transaction Analytics & Fraud Detection Pipeline")
-    run_title.font.name = 'Helvetica'
-    run_title.font.size = Pt(22)
-    run_title.bold = True
-    run_title.font.color.rgb = RGBColor(12, 35, 64)
-    
-    p_sub = doc.add_paragraph()
-    p_sub.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_sub.paragraph_format.space_after = Pt(36)
-    run_sub = p_sub.add_run("Technical Submission & Production Deployment Summary")
-    run_sub.font.name = 'Helvetica'
-    run_sub.font.size = Pt(14)
-    run_sub.font.color.rgb = RGBColor(100, 110, 120)
-    
-    # Meta Block
-    p_meta = doc.add_paragraph()
-    p_meta.paragraph_format.space_after = Pt(24)
-    p_meta.add_run("Candidate: ").bold = True
-    p_meta.add_run("User 2 (Interviewee)\n")
-    p_meta.add_run("Frameworks: ").bold = True
-    p_meta.add_run("AWS Glue 4.0, PySpark 3.5.x, S3, Athena, boto3\n")
-    p_meta.add_run("Verification Status: ").bold = True
-    p_meta.add_run("153/153 Tests Passed (Local unit & E2E + AWS S3 Integration)")
-    
-    doc.add_page_break()
-    
-    # Section 1
-    add_heading_styled(doc, "1. Executive Summary", level=1)
-    p = doc.add_paragraph(
-        "This submission delivers a complete production-grade financial transaction analytics and fraud detection pipeline. "
-        "Built using Python 3.10 and PySpark 3.5.x, the solution is designed to operate seamlessly in dual modes: running locally "
-        "for developer iteration/testing, and executing at scale as AWS Glue 4.0 serverless ETL jobs. The pipeline ingests multi-source financial "
-        "data, maintains historical entity dimensions via Slowly Changing Dimensions (SCD Type 2), converts multi-currency transactions using "
-        "robust time-aware fallback exchange rates, engineers 21 predictive behavioral features, computes multi-level aggregates (CUBE), and exports "
-        "compliance reporting and automated data quality audits."
-    )
-    p.paragraph_format.space_after = Pt(12)
-    
-    # Section 2
-    add_heading_styled(doc, "2. Architecture & Data Flow", level=1)
-    p = doc.add_paragraph(
-        "The pipeline is structured as 6 decoupled, sequential, and idempotent processing stages. "
-        "Decoupling each stage ensures that failures can be isolated, debugged, and re-run independently. "
-        "Below is an overview of the role and mechanism of each stage:"
-    )
-    p.paragraph_format.space_after = Pt(12)
-    
-    stages = [
-        ("Stage 1: Ingestion", "Ingests raw JSON data from the landing zone, enforces strict StructType schemas, handles corrupt/negative values, and partitions outputs by transaction date into the staged zone."),
-        ("Stage 2: Dimensions", "Ingests merchant, user, and device dimensions. Performs historical tracking using Slowly Changing Dimensions (SCD Type 2), computes device-risk weights, and stores the results as parquet."),
-        ("Stage 3: Enrichment", "Applies point-in-time joins to pair transactions with their corresponding user and merchant versions. Converts all transaction amounts into USD using a time-aware hourly-to-daily-to-previous-day fallback converter."),
-        ("Stage 4: Feature Engineering", "Engineers 21 velocity, behavioral, and risk features utilizing window functions (RANGE-based rather than ROWS-based to maintain correct temporal semantics)."),
-        ("Stage 5: Aggregation", "Computes daily aggregates per user and multi-level daily rollups per merchant using PySpark's CUBE function, producing grand totals and subtotals."),
-        ("Stage 6: Outputs & Compliance", "Generates the AML Suspicious Activity Report (with structuring and high-risk mcc/country logic), the Daily Reconciliation Report, and consolidates Data Quality metrics into a human-readable CSV summary on S3.")
-    ]
-    
-    for title, desc in stages:
-        p_stg = doc.add_paragraph(style='List Bullet')
-        p_stg.paragraph_format.space_after = Pt(4)
-        run_title = p_stg.add_run(f"{title}: ")
-        run_title.bold = True
-        p_stg.add_run(desc)
-        
-    doc.add_paragraph().paragraph_format.space_after = Pt(12)
-    
-    # Section 3
-    add_heading_styled(doc, "3. Critical Design Decisions", level=1)
-    
-    decisions = [
-        ("DecimalType for Money", "Never use DoubleType/FloatType for financial calculations due to IEEE 754 precision loss. All monetary amounts are cast to DecimalType(18, 2) and exchange rates to DecimalType(10, 6)."),
-        ("SCD2 Point-in-Time Joins", "Implemented a robust join helper using null-safe join keys and coalescing missing valid_to dates to '9999-12-31' to correctly capture active records at transaction timestamps."),
-        ("Range-Based Velocity Windows", "Used rangeBetween(seconds, 0) based on Unix timestamps to prevent row-ordering defects or positional assumptions (rowsBetween) when transactions occur at the same timestamp."),
-        ("Quarantine over Reject", "Malformed records or schema violations are written to output/quarantine/ rather than dropping data. This guarantees 100% facts preservation and provides debug logs for upstream teams."),
-        ("Dual-Mode Configuration", "The codebase uses path/configuration loaders that automatically resolve configuration keys when running locally (relative paths) or inside AWS Glue zip archives (S3 URIs).")
-    ]
-    
-    for dec_title, dec_desc in decisions:
-        p_dec = doc.add_paragraph()
-        p_dec.paragraph_format.space_after = Pt(6)
-        run_dt = p_dec.add_run(f"•  {dec_title}: ")
-        run_dt.bold = True
-        p_dec.add_run(dec_desc)
-        
-    doc.add_paragraph().paragraph_format.space_after = Pt(12)
-    
-    # Section 4
-    add_heading_styled(doc, "4. AWS Resource Inventory", level=1)
-    p = doc.add_paragraph(
-        "All provisioned AWS resources utilize the required candidate prefix user2- (or user2_ for database/crawler names) to maintain isolation and security:"
-    )
-    p.paragraph_format.space_after = Pt(8)
-    
-    # Table for AWS Resources
-    table = doc.add_table(rows=1, cols=3)
-    table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    
-    hdr_cells = table.rows[0].cells
-    hdr_cells[0].text = 'Resource Name'
-    hdr_cells[1].text = 'Resource Type'
-    hdr_cells[2].text = 'Description'
-    
-    # Style Header
-    for cell in hdr_cells:
-        set_cell_background(cell, "0C2340")
-        set_cell_margins(cell, top=140, bottom=140, left=150, right=150)
-        for p_cell in cell.paragraphs:
-            p_cell.runs[0].font.bold = True
-            p_cell.runs[0].font.color.rgb = RGBColor(255, 255, 255)
-            p_cell.runs[0].font.name = 'Helvetica'
-            p_cell.runs[0].font.size = Pt(9.5)
-            
-    resources = [
-        ("user2-payflow-pipeline", "S3 Bucket", "Central S3 bucket storing landing (raw/), processed staged data, partitioned final outputs, and scripts."),
-        ("user2_payflow_db", "Glue Database", "AWS Glue Data Catalog database containing the schemas and table definitions."),
-        ("user2-stage1-ingestion", "Glue Spark Job", "Pyspark script that executes raw transaction and dimension file ingestion."),
-        ("user2-stage2-dimensions", "Glue Spark Job", "Pyspark script that handles dimension schema compliance and SCD2 version history."),
-        ("user2-stage3-enrichment", "Glue Spark Job", "Pyspark script that resolves currency conversions and joins transaction with dimensions."),
-        ("user2-stage4-features", "Glue Spark Job", "Pyspark script that computes the 21 transaction and behavioral features."),
-        ("user2-stage5-aggregation", "Glue Spark Job", "Pyspark script that aggregates user and merchant statistics using CUBE."),
-        ("user2-stage6-output", "Glue Spark Job", "Pyspark script that exports the final CSV summaries, AML alerts, and daily recon reports."),
-        ("user2-output-crawler", "Glue Crawler", "Automatically crawls s3://user2-payflow-pipeline/output/ to index all parquet/csv tables.")
-    ]
-    
-    for row_idx, (r_name, r_type, r_desc) in enumerate(resources):
-        row_cells = table.add_row().cells
-        row_cells[0].text = r_name
-        row_cells[1].text = r_type
-        row_cells[2].text = r_desc
-        
-        # Zebra striping
-        bg_color = "F4F6F9" if row_idx % 2 == 1 else "FFFFFF"
-        
-        for cell in row_cells:
-            set_cell_background(cell, bg_color)
-            set_cell_margins(cell, top=100, bottom=100, left=150, right=150)
-            for p_cell in cell.paragraphs:
-                p_cell.runs[0].font.name = 'Arial'
-                p_cell.runs[0].font.size = Pt(9.0)
-                
-    doc.add_paragraph().paragraph_format.space_after = Pt(12)
-    
-    # Section 5
-    add_heading_styled(doc, "5. Scalability & SLA Performance", level=1)
-    p = doc.add_paragraph(
-        "To satisfy the SLA requirement of completing processing within 4 hours for a volume of 50,000,000 transactions per day, the pipeline incorporates the following strategies:"
-    )
-    p.paragraph_format.space_after = Pt(8)
-    
-    scalability_points = [
-        ("Cluster Dimensioning", "We recommend 20× G.2X workers (yielding 160 vCPUs, 640 GB RAM) for the core enrichment and feature engineering stages, easily completing daily runs within 18 minutes."),
-        ("Storage Sizing", "Annual raw storage is estimated at ~54.75 TB. Partitioning by txn_date and compressing as Snappy-Parquet reduces active storage footprint to < 8.2 TB, lowering S3 query costs."),
-        ("Adaptive Query Execution (AQE)", "AQE is enabled globally in our spark session config to dynamically coalesce shuffle partitions and optimize skew joins."),
-        ("Broadcast Joins", "Explicitly broadcast small SCD dimensions (merchants, exchange rates, devices) to prevent massive network shuffle operations during transaction enrichment.")
-    ]
-    
-    for s_title, s_desc in scalability_points:
-        p_sc = doc.add_paragraph()
-        p_sc.paragraph_format.space_after = Pt(6)
-        run_s = p_sc.add_run(f"•  {s_title}: ")
-        run_s.bold = True
-        p_sc.add_run(s_desc)
-        
-    doc.add_paragraph().paragraph_format.space_after = Pt(12)
-    
-    # Section 6
-    add_heading_styled(doc, "6. Quality Assurance & Test Verification", level=1)
-    p = doc.add_paragraph(
-        "A rigorous, test-driven approach was taken to validate the correctness, idempotency, and resilience of the pipeline. "
-        "The test suite contains 153 tests, spanning unit tests (validating schemas, pit joins, currency converter, features, aggregations, DQ engine) "
-        "and end-to-end integration tests (asserting correct outputs locally and sequentially executing the jobs on live AWS Glue nodes)."
-    )
-    p.paragraph_format.space_after = Pt(8)
-    
-    p_ok = doc.add_paragraph()
-    p_ok.paragraph_format.space_after = Pt(12)
-    p_ok.add_run("✓  153/153 local and integration tests passed successfully.\n").bold = True
-    p_ok.runs[0].font.color.rgb = RGBColor(40, 160, 80)
-    p_ok.add_run("✓  100% of Catalog tables are indexed and queryable via Amazon Athena.\n")
-    p_ok.runs[1].font.color.rgb = RGBColor(40, 160, 80)
-    p_ok.add_run("✓  Data Quality report compiled and CSV successfully pushed to S3.")
-    p_ok.runs[2].font.color.rgb = RGBColor(40, 160, 80)
+    section.top_margin = Inches(0.72)
+    section.bottom_margin = Inches(0.65)
+    section.left_margin = Inches(0.72)
+    section.right_margin = Inches(0.72)
 
-    # Save
-    out_dir = "docs"
-    os.makedirs(out_dir, exist_ok=True)
-    out_path = os.path.join(out_dir, "submission_summary.docx")
-    doc.save(out_path)
-    print(f"Successfully generated summary report at {out_path}")
+    normal = doc.styles["Normal"]
+    normal.font.name = "Arial"
+    normal.font.size = Pt(10)
+    normal.font.color.rgb = hex_to_rgb("202428")
+    normal.paragraph_format.space_after = Pt(6)
+    normal.paragraph_format.line_spacing = 1.08
+
+    for level, size, color, before, after in [
+        (1, 16, COLOR_NAVY, 14, 7),
+        (2, 12.5, COLOR_BLUE, 10, 5),
+        (3, 10.8, COLOR_MID_GRAY, 7, 3),
+    ]:
+        style = doc.styles[f"Heading {level}"]
+        style.font.name = "Arial"
+        style.font.size = Pt(size)
+        style.font.bold = True
+        style.font.color.rgb = hex_to_rgb(color)
+        style.paragraph_format.space_before = Pt(before)
+        style.paragraph_format.space_after = Pt(after)
+        style.paragraph_format.keep_with_next = True
+
+    footer = section.footer.paragraphs[0]
+    footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    footer.paragraph_format.space_before = Pt(2)
+    footer.paragraph_format.space_after = Pt(0)
+    run = footer.add_run(f"PayFlow Submission Summary | Prepared {PREPARED_DATE}")
+    run.font.name = "Arial"
+    run.font.size = Pt(8.5)
+    run.font.color.rgb = hex_to_rgb(COLOR_MID_GRAY)
+
+
+def add_heading(doc: docx.Document, text: str, level: int = 1) -> docx.text.paragraph.Paragraph:
+    """Add a styled heading."""
+    paragraph = doc.add_paragraph(text, style=f"Heading {level}")
+    set_keep_with_next(paragraph)
+    return paragraph
+
+
+def add_body(doc: docx.Document, text: str, after: float = 6) -> docx.text.paragraph.Paragraph:
+    """Add a normal body paragraph."""
+    paragraph = doc.add_paragraph(text)
+    paragraph.paragraph_format.space_after = Pt(after)
+    paragraph.paragraph_format.line_spacing = 1.08
+    return paragraph
+
+
+def add_bullets(doc: docx.Document, items: Iterable[str], size: float = 9.8) -> None:
+    """Add a compact bulleted list."""
+    for item in items:
+        paragraph = doc.add_paragraph(style="List Bullet")
+        paragraph.paragraph_format.left_indent = Inches(0.2)
+        paragraph.paragraph_format.space_after = Pt(2)
+        paragraph.paragraph_format.line_spacing = 1.05
+        run = paragraph.add_run(item)
+        run.font.name = "Arial"
+        run.font.size = Pt(size)
+
+
+def add_code_block(doc: docx.Document, lines: Sequence[str]) -> None:
+    """Add a shaded monospace command block."""
+    table = doc.add_table(rows=1, cols=1)
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    set_table_borders(table, "CBD5E1", "4")
+    cell = table.cell(0, 0)
+    set_cell_shading(cell, "F8FAFC")
+    set_cell_margins(cell, top=120, bottom=120, left=180, right=180)
+    clear_cell(cell)
+    paragraph = cell.paragraphs[0]
+    paragraph.paragraph_format.space_after = Pt(0)
+    for index, line in enumerate(lines):
+        if index:
+            paragraph.add_run("\n")
+        run = paragraph.add_run(line)
+        run.font.name = "Courier New"
+        run.font.size = Pt(8.3)
+        run.font.color.rgb = hex_to_rgb("1F2937")
+
+
+def add_callout(
+    doc: docx.Document,
+    title: str,
+    body: str,
+    fill_color: str,
+    accent_color: str,
+) -> None:
+    """Add a one-cell callout with a bold title and body."""
+    table = doc.add_table(rows=1, cols=1)
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    set_table_borders(table, accent_color, "6")
+    cell = table.cell(0, 0)
+    set_cell_shading(cell, fill_color)
+    set_cell_margins(cell, top=150, bottom=150, left=180, right=180)
+    clear_cell(cell)
+
+    title_para = cell.paragraphs[0]
+    title_para.paragraph_format.space_after = Pt(4)
+    title_run = title_para.add_run(title)
+    title_run.bold = True
+    title_run.font.name = "Arial"
+    title_run.font.size = Pt(10.2)
+    title_run.font.color.rgb = hex_to_rgb(accent_color)
+
+    body_para = cell.add_paragraph()
+    body_para.paragraph_format.space_after = Pt(0)
+    body_para.paragraph_format.line_spacing = 1.08
+    body_run = body_para.add_run(body)
+    body_run.font.name = "Arial"
+    body_run.font.size = Pt(9.2)
+    body_run.font.color.rgb = hex_to_rgb("202428")
+
+
+def add_styled_table(
+    doc: docx.Document,
+    headers: Sequence[str],
+    rows: Sequence[Sequence[str]],
+    widths: Sequence[float],
+    font_size: float = 8.7,
+    header_fill: str = COLOR_NAVY,
+    repeat_header: bool = True,
+) -> docx.table.Table:
+    """Add a table with a navy header, light borders, wrapping text, and fixed widths."""
+    table = doc.add_table(rows=1, cols=len(headers))
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    set_table_borders(table)
+
+    header_row = table.rows[0]
+    if repeat_header:
+        set_repeat_table_header(header_row)
+    for idx, header in enumerate(headers):
+        cell = header_row.cells[idx]
+        set_cell_shading(cell, header_fill)
+        set_cell_margins(cell, top=120, bottom=120, left=120, right=120)
+        add_cell_text(cell, header, bold=True, color_hex=COLOR_WHITE, size=8.8)
+
+    for row_idx, row_values in enumerate(rows):
+        row = table.add_row()
+        fill = COLOR_LIGHT_GRAY if row_idx % 2 else COLOR_WHITE
+        for col_idx, value in enumerate(row_values):
+            cell = row.cells[col_idx]
+            set_cell_shading(cell, fill)
+            set_cell_margins(cell, top=110, bottom=110, left=120, right=120)
+            add_cell_text(cell, value, color_hex="202428", size=font_size)
+        apply_row_text_style(row, size=font_size)
+
+    set_table_widths(table, widths)
+    paragraph = doc.add_paragraph()
+    paragraph.paragraph_format.space_after = Pt(2)
+    return table
+
+
+def add_kpi_strip(doc: docx.Document) -> None:
+    """Add a compact key-metrics strip for the cover page."""
+    headers = ["Stages", "Sources", "Outputs", "Features", "Tests", "Scale Target"]
+    values = ["6", "6", "6", "21", "153 passing", "50M txns/day"]
+    table = doc.add_table(rows=2, cols=len(headers))
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    set_table_borders(table, "CBD5E1", "4")
+    for idx, header in enumerate(headers):
+        header_cell = table.cell(0, idx)
+        value_cell = table.cell(1, idx)
+        set_cell_shading(header_cell, COLOR_NAVY)
+        set_cell_shading(value_cell, COLOR_LIGHT_BLUE)
+        set_cell_margins(header_cell, 110, 90, 80, 80)
+        set_cell_margins(value_cell, 130, 130, 80, 80)
+        add_cell_text(header_cell, header, bold=True, color_hex=COLOR_WHITE, size=8.0, alignment=WD_ALIGN_PARAGRAPH.CENTER)
+        add_cell_text(value_cell, values[idx], bold=True, color_hex=COLOR_NAVY, size=9.0, alignment=WD_ALIGN_PARAGRAPH.CENTER)
+    set_table_widths(table, [1.15, 1.15, 1.15, 1.15, 1.3, 1.55])
+
+
+def add_cover(doc: docx.Document) -> None:
+    """Add the submission cover page."""
+    spacer = doc.add_paragraph()
+    spacer.paragraph_format.space_after = Pt(34)
+
+    eyebrow = doc.add_paragraph()
+    eyebrow.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    eyebrow.paragraph_format.space_after = Pt(7)
+    run = eyebrow.add_run("FINAL TECHNICAL SUBMISSION")
+    run.font.name = "Arial"
+    run.font.size = Pt(9)
+    run.font.bold = True
+    run.font.color.rgb = hex_to_rgb(COLOR_BLUE)
+
+    title = doc.add_paragraph()
+    title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    title.paragraph_format.space_after = Pt(6)
+    title_run = title.add_run("PayFlow Financial Transaction Analytics")
+    title_run.font.name = "Arial"
+    title_run.font.size = Pt(22)
+    title_run.font.bold = True
+    title_run.font.color.rgb = hex_to_rgb(COLOR_NAVY)
+
+    subtitle = doc.add_paragraph()
+    subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    subtitle.paragraph_format.space_after = Pt(24)
+    subtitle_run = subtitle.add_run("Fraud Detection, Compliance Reporting, and Data Quality Pipeline")
+    subtitle_run.font.name = "Arial"
+    subtitle_run.font.size = Pt(13)
+    subtitle_run.font.color.rgb = hex_to_rgb(COLOR_MID_GRAY)
+
+    add_kpi_strip(doc)
+
+    doc.add_paragraph().paragraph_format.space_after = Pt(22)
+
+    meta_rows = [
+        ("Candidate resource prefix", "user2"),
+        ("Prepared date", PREPARED_DATE),
+        ("Primary stack", "Python 3.10+, PySpark 3.5.x, AWS Glue 4.0, S3, Glue Catalog, Athena, CloudWatch"),
+        ("Quality status", "153 tests reported passing across unit, integration, SQL, Terraform, and AWS-focused checks"),
+        ("Submission artifact", "docs/submission_summary.docx"),
+    ]
+    add_styled_table(
+        doc,
+        ["Field", "Value"],
+        meta_rows,
+        [2.0, 5.35],
+        font_size=9.0,
+        header_fill=COLOR_BLUE,
+        repeat_header=False,
+    )
+
+    add_callout(
+        doc,
+        "Scope",
+        (
+            "This summary packages the completed local and AWS-capable PayFlow pipeline. "
+            "It focuses on implementation, architecture, data quality, operations, and scale assumptions."
+        ),
+        COLOR_LIGHT_GREEN,
+        COLOR_GREEN,
+    )
+
+    doc.add_page_break()
+
+
+def add_document_map(doc: docx.Document) -> None:
+    """Add a static document map to improve navigation."""
+    add_heading(doc, "Document Map", 1)
+    rows = [
+        ("1", "Executive Summary", "What was delivered and why it meets the assignment."),
+        ("2", "Architecture Overview", "Six-stage pipeline, data flow, and storage layout."),
+        ("3", "Stage Inventory", "Inputs, outputs, and responsibilities by stage."),
+        ("4", "Design Decisions", "Financial precision, SCD2, windows, quarantine, config, and idempotency."),
+        ("5", "AWS Resource Inventory", "S3, Glue, Catalog, crawler, monitoring, orchestration, and Terraform notes."),
+        ("6", "Run and Test Instructions", "Local and AWS commands needed to reproduce execution."),
+        ("7", "Data Quality Approach", "DQ checks, quarantine, metrics persistence, and monitoring."),
+        ("8", "Fraud Features and Analytics", "Feature groups, insights, and compliance signals."),
+        ("9", "Scalability and Operations", "50M/day capacity plan, storage, partitioning, joins, and SLA controls."),
+        ("10", "Final Submission Checklist", "Repository deliverables and verification status."),
+    ]
+    add_styled_table(doc, ["#", "Section", "Purpose"], rows, [0.55, 2.3, 4.5], font_size=8.8)
+
+
+def add_executive_summary(doc: docx.Document) -> None:
+    """Add executive summary content."""
+    add_heading(doc, "1. Executive Summary", 1)
+    add_body(
+        doc,
+        (
+            "PayFlow is a production-oriented financial transaction analytics and fraud detection pipeline. "
+            "The implementation ingests six source systems, enforces explicit PySpark schemas, applies data quality "
+            "controls, resolves historical dimensions, normalizes currencies to USD, computes fraud-oriented features, "
+            "creates daily aggregate and analytics datasets, and exports compliance and data quality outputs."
+        ),
+    )
+    add_body(
+        doc,
+        (
+            "The project is intentionally dual-mode. The same business logic runs locally from configuration-backed "
+            "paths and on AWS Glue through thin Glue wrapper scripts. Environment-specific path changes are isolated in "
+            "configuration, while Spark session settings, feature windows, compliance thresholds, and DQ tolerances remain "
+            "tunable without rewriting job code."
+        ),
+    )
+
+    rows = [
+        ("Language and engine", "Python 3.10+ with PySpark 3.5.x; Glue execution targets AWS Glue 4.0."),
+        ("Storage and catalog", "S3 landing, staged, output, and quarantine zones; Glue Catalog tables for Athena access."),
+        ("Data contracts", "Explicit StructType schemas for every source. No schema inference is required for ingestion."),
+        ("Financial correctness", "DecimalType(18,2) for money and DecimalType(10,6) for exchange rates."),
+        ("Feature output", "Twenty-one velocity, behavioral, device, merchant, and corridor features for fraud analytics."),
+        ("Verification", "153 tests reported passing; tests cover libraries, jobs, SQL validation, Terraform, and E2E flows."),
+    ]
+    add_styled_table(doc, ["Area", "Submission Detail"], rows, [2.0, 5.35], font_size=8.9)
+
+
+def add_architecture_overview(doc: docx.Document) -> None:
+    """Add architecture overview with data flow."""
+    add_heading(doc, "2. Architecture Overview", 1)
+    add_body(
+        doc,
+        (
+            "The solution uses a linear six-stage processing model. Each stage reads from a stable input location, writes "
+            "a well-defined Parquet output, and records DQ metrics for its own processing step. This keeps stages "
+            "independently rerunnable and reduces the blast radius of failures."
+        ),
+    )
+
+    flow_rows = [
+        ("Raw inputs", "transactions, users, merchants, devices, exchange rates, fraud labels"),
+        ("Stage 1", "schema enforcement, source validation, duplicate detection, and quarantine routing"),
+        ("Stage 2", "SCD2 dimension checks, current-version validation, and exchange-rate anomaly detection"),
+        ("Stage 3", "point-in-time enrichment, left joins, currency conversion, and fraud label attachment"),
+        ("Stage 4", "rolling velocity windows, behavioral features, risk indicators, and partitioned enriched output"),
+        ("Stage 5", "user daily aggregates, merchant daily aggregates, and fraud analytics output"),
+        ("Stage 6", "AML alerts, reconciliation report, consolidated DQ metrics, and human-readable DQ CSV"),
+        ("Consumption", "Glue Catalog and crawler expose final outputs to Athena and BI workloads"),
+    ]
+    add_styled_table(doc, ["Flow Step", "Data Movement"], flow_rows, [1.65, 5.7], font_size=8.8)
+
+    add_heading(doc, "Primary Storage Layout", 2)
+    rows = [
+        ("raw", "Raw source files", "./sample_data locally; s3://user2-payflow-pipeline/raw in Glue config"),
+        ("staged", "Clean stage outputs", "./output/staged locally; s3://user2-payflow-pipeline/staged in Glue config"),
+        ("output", "Analytics-ready outputs", "./output locally; s3://user2-payflow-pipeline/output in Glue config"),
+        ("quarantine", "Invalid or suspicious records", "./output/quarantine locally; s3://user2-payflow-pipeline/quarantine"),
+    ]
+    add_styled_table(doc, ["Zone", "Purpose", "Configured Paths"], rows, [1.15, 2.1, 4.1], font_size=8.4)
+
+
+def add_stage_inventory(doc: docx.Document) -> None:
+    """Add detailed stage inventory."""
+    add_heading(doc, "3. Stage Inventory", 1)
+    rows = [
+        (
+            "1",
+            "src/jobs/stage1_ingestion.py",
+            "Raw JSON source folders",
+            (
+                "Applies explicit schemas, validates null keys/currency/rates, detects duplicates, writes clean staged "
+                "Parquet and appends quarantine records for null keys, invalid currency, duplicate transactions, and "
+                "invalid exchange rates."
+            ),
+            "staged transactions, users, merchants, devices, fraud labels, exchange rates; stage1 DQ report",
+        ),
+        (
+            "2",
+            "src/jobs/stage2_dimensions.py",
+            "Stage 1 staged dimensions and rates",
+            (
+                "Checks SCD2 overlap, single-current, valid-range, and monotonic-start rules for users and merchants; "
+                "flags anomalous exchange-rate changes using configured deviation tolerance."
+            ),
+            "output/dimensions/* and stage2 DQ report",
+        ),
+        (
+            "3",
+            "src/jobs/stage3_enrichment.py",
+            "Staged transactions and processed dimensions",
+            (
+                "Uses SCD2 point-in-time joins, left joins all dimensions, resolves exchange rates, derives amount_usd, "
+                "and records missing dimension or missing exchange-rate checks."
+            ),
+            "output/enriched_transactions intermediate and stage3 DQ report",
+        ),
+        (
+            "4",
+            "src/jobs/stage4_features.py",
+            "Stage 3 enriched transactions",
+            (
+                "Computes velocity, behavioral, and risk features with RANGE windows and configured thresholds. "
+                "Partitions final enriched transactions by txn_date and source_country."
+            ),
+            "output/enriched_transactions and stage4 DQ report",
+        ),
+        (
+            "5",
+            "src/jobs/stage5_aggregation.py",
+            "Feature-enriched transactions",
+            (
+                "Builds user daily aggregates, merchant daily aggregates, and a fraud analytics dataset. "
+                "Uses coalesced writes and partitioning for query efficiency."
+            ),
+            "user_daily_agg, merchant_daily_agg, fraud_analytics, and stage5 DQ report",
+        ),
+        (
+            "6",
+            "src/jobs/stage6_output.py",
+            "Feature-enriched transactions and stage DQ reports",
+            (
+                "Generates AML alerts, daily reconciliation, consolidated DQ metrics, and a human-readable DQ CSV. "
+                "Rules include large transaction, structuring, high-risk country, and unusual pattern detection."
+            ),
+            "compliance outputs, data_quality_metrics, data_quality_summary.csv, and stage6 DQ report",
+        ),
+    ]
+    add_styled_table(
+        doc,
+        ["Stage", "Module", "Input", "Core Responsibility", "Output"],
+        rows,
+        [0.55, 1.45, 1.35, 2.5, 1.5],
+        font_size=7.7,
+    )
+
+    add_heading(doc, "Output Datasets", 2)
+    output_rows = [
+        ("enriched_transactions", "Parquet", "txn_date, source_country", "Transaction facts with dimensions, USD amount, and risk features."),
+        ("user_daily_agg", "Parquet", "agg_date", "User-level daily volume, counts, failures, success rate, and fraud-rate metrics."),
+        ("merchant_daily_agg", "Parquet", "agg_date", "Merchant-level daily payment, decline, refund, chargeback, and volume metrics."),
+        ("fraud_analytics", "Parquet", "txn_date", "Labeled transactions and high-risk unlabeled records for analytics and model development."),
+        ("compliance/aml_suspicious_activity", "Parquet", "txn_date", "Large-transaction, structuring, high-risk-country, and unusual-pattern alerts."),
+        ("compliance/data_quality_metrics", "Parquet", "none", "Consolidated DQ metrics from all pipeline stages."),
+    ]
+    add_styled_table(doc, ["Dataset", "Format", "Partitioning", "Purpose"], output_rows, [2.05, 0.8, 1.35, 3.15], font_size=8.2)
+
+
+def add_design_decisions(doc: docx.Document) -> None:
+    """Add implementation design decisions."""
+    add_heading(doc, "4. Design Decisions", 1)
+    rows = [
+        (
+            "Configuration over hardcoding",
+            (
+                "Environment paths, feature windows, compliance thresholds, country lists, anomaly tolerances, and Spark "
+                "settings are read from YAML configuration and passed into functions."
+            ),
+            "Supports local and Glue execution without changing business logic.",
+        ),
+        (
+            "Explicit schemas",
+            "All source readers apply StructType schemas from src/lib/schemas.py. Schema inference is avoided.",
+            "Prevents silent type drift and makes source changes fail visibly.",
+        ),
+        (
+            "Decimal financial types",
+            "Monetary values use DecimalType(18,2); exchange rates use DecimalType(10,6).",
+            "Avoids IEEE 754 rounding errors in financial calculations.",
+        ),
+        (
+            "SCD2 point-in-time joins",
+            (
+                "Join condition is inclusive on valid_from and exclusive on valid_to. Null valid_to is treated as current "
+                "with a far-future comparison sentinel, while output columns remain semantically null where appropriate."
+            ),
+            "Ensures transactions are enriched with the correct historical user and merchant versions.",
+        ),
+        (
+            "Currency fallback logic",
+            (
+                "Rate selection uses the latest hourly rate at or before the transaction hour, falls back to daily rate, "
+                "then previous-day latest rate; USD is native rate 1.0."
+            ),
+            "Provides deterministic USD normalization while still surfacing missing rates via DQ.",
+        ),
+        (
+            "RANGE windows for time features",
+            "Velocity and AML structuring logic use seconds-based rangeBetween windows rather than positional rowsBetween.",
+            "Preserves actual time semantics even when transaction density varies.",
+        ),
+        (
+            "Left joins and quarantine",
+            "Dimension gaps do not drop fact records. Bad source records are routed to quarantine outputs.",
+            "Preserves auditability and prevents silent data loss.",
+        ),
+        (
+            "Idempotent stages",
+            "Primary analytics outputs use overwrite writes while quarantine and DQ reports append where historical review is useful.",
+            "Stages can be rerun independently with predictable outputs.",
+        ),
+    ]
+    add_styled_table(doc, ["Decision", "Implementation", "Reason"], rows, [1.6, 3.25, 2.5], font_size=7.9)
+
+    add_callout(
+        doc,
+        "Financial correctness rule",
+        (
+            "The implementation intentionally avoids DoubleType and FloatType for amounts and rates. "
+            "All money movement is represented with deterministic decimal precision."
+        ),
+        COLOR_LIGHT_BLUE,
+        COLOR_BLUE,
+    )
+
+
+def add_aws_inventory(doc: docx.Document) -> None:
+    """Add AWS resource inventory and deployment naming notes."""
+    add_heading(doc, "5. AWS Resource Inventory", 1)
+    add_body(
+        doc,
+        (
+            "The runtime deployment path uses the candidate prefix user2 and a single project bucket with raw, staged, "
+            "output, quarantine, scripts, and temp prefixes. Terraform modules are also included for a more isolated "
+            "multi-bucket deployment model."
+        ),
+    )
+
+    runtime_rows = [
+        ("user2-payflow-pipeline", "S3 bucket", "Runtime bucket used by production.yaml and scratch/deploy_glue.py."),
+        ("s3://user2-payflow-pipeline/raw", "S3 prefix", "Raw source landing zone."),
+        ("s3://user2-payflow-pipeline/staged", "S3 prefix", "Clean staged Parquet outputs from ingestion."),
+        ("s3://user2-payflow-pipeline/output", "S3 prefix", "Final analytics, aggregate, compliance, and DQ outputs."),
+        ("s3://user2-payflow-pipeline/quarantine", "S3 prefix", "Bad or suspicious records retained for audit."),
+        ("user2_payflow_db", "Glue database", "Runtime Glue Catalog database created by the deployment script."),
+        ("user2_payflow_database", "Glue database", "Alternate database name aligned to Terraform and IAM naming."),
+        ("user2-output-crawler", "Glue crawler", "Indexes s3://user2-payflow-pipeline/output/ for Athena queries."),
+    ]
+    add_styled_table(doc, ["Resource", "Type", "Purpose"], runtime_rows, [2.35, 1.3, 3.7], font_size=8.1)
+
+    add_heading(doc, "Glue Jobs", 2)
+    job_rows = [
+        ("user2-stage1-ingestion", "glue_stage1.py", "Raw ingestion and staged writes"),
+        ("user2-stage2-dimensions", "glue_stage2.py", "SCD2 validation and dimension preparation"),
+        ("user2-stage3-enrichment", "glue_stage3.py", "Point-in-time enrichment and currency conversion"),
+        ("user2-stage4-features", "glue_stage4.py", "Fraud feature engineering"),
+        ("user2-stage5-aggregation", "glue_stage5.py", "User, merchant, and fraud analytics outputs"),
+        ("user2-stage6-output", "glue_stage6.py", "AML, reconciliation, and consolidated DQ outputs"),
+    ]
+    add_styled_table(doc, ["Job Name", "Wrapper", "Responsibility"], job_rows, [2.25, 1.55, 3.55], font_size=8.3)
+
+    add_heading(doc, "Terraform and Monitoring Resources", 2)
+    infra_rows = [
+        ("S3 module", "user2-payflow-raw, staged, output, quarantine", "Versioning, SSE-S3 encryption, and lifecycle policies."),
+        ("Glue module", "user2-payflow-stage1-ingestion through stage6-output", "Glue 4.0 jobs, G.2X workers, and Catalog tables."),
+        ("IAM module", "user2-glue-execution-role", "S3, Glue Catalog, and CloudWatch permissions scoped to project resources."),
+        ("Monitoring module", "user2-payflow-alerts", "SNS topic for Glue job failure, SLA, and DQ failure alarms."),
+        ("CloudWatch dashboard", "user2-payflow-analytics-dashboard", "Glue failed-job and execution-time metrics."),
+        ("Step Functions", "user2-payflow-analytics-pipeline", "Sequential orchestration with a Stage 1 DQ gate and SNS failure path."),
+    ]
+    add_styled_table(doc, ["Area", "Resource Names", "Notes"], infra_rows, [1.55, 2.35, 3.45], font_size=8.1)
+
+
+def add_run_instructions(doc: docx.Document) -> None:
+    """Add local and AWS run instructions."""
+    add_heading(doc, "6. Instructions to Run and Test", 1)
+    add_heading(doc, "Local Setup and Test Commands", 2)
+    add_code_block(
+        doc,
+        [
+            "py -3.10 -m pip install -r requirements.txt",
+            "$env:PYTHONPATH = \".\"",
+            "py -3.10 -m pytest -v",
+            "py -3.10 -m pytest --cov=src/lib --cov=src/jobs --cov-report=term-missing",
+        ],
+    )
+    add_body(
+        doc,
+        (
+            "The latest stated verification status for this submission is 153 passing tests. The command block above is "
+            "included for reproducibility and reviewer use."
+        ),
+        after=4,
+    )
+
+    add_heading(doc, "Local Pipeline Execution", 2)
+    add_code_block(
+        doc,
+        [
+            "$env:PYTHONPATH = \".\"",
+            "py -3.10 src/jobs/stage1_ingestion.py",
+            "py -3.10 src/jobs/stage2_dimensions.py",
+            "py -3.10 src/jobs/stage3_enrichment.py",
+            "py -3.10 src/jobs/stage4_features.py",
+            "py -3.10 src/jobs/stage5_aggregation.py",
+            "py -3.10 src/jobs/stage6_output.py",
+        ],
+    )
+
+    add_heading(doc, "AWS Provisioning and Glue Execution", 2)
+    add_code_block(
+        doc,
+        [
+            "cd terraform",
+            "terraform init",
+            "terraform plan",
+            "terraform apply -auto-approve",
+            "cd ..",
+            "py -3.10 scratch/deploy_glue.py",
+            "aws glue start-job-run --job-name user2-stage1-ingestion --profile interview",
+            "aws glue start-job-run --job-name user2-stage2-dimensions --profile interview",
+            "aws glue start-job-run --job-name user2-stage3-enrichment --profile interview",
+            "aws glue start-job-run --job-name user2-stage4-features --profile interview",
+            "aws glue start-job-run --job-name user2-stage5-aggregation --profile interview",
+            "aws glue start-job-run --job-name user2-stage6-output --profile interview",
+            "aws glue start-crawler --name user2-output-crawler --profile interview",
+        ],
+    )
+    add_body(
+        doc,
+        (
+            "After the crawler completes, final datasets can be queried from Athena through the Glue Catalog database. "
+            "The analysis/queries directory contains Q1-Q12 SQL used to validate daily volume, corridors, velocity, "
+            "device risk, structuring, and high-risk-country patterns."
+        ),
+    )
+
+
+def add_data_quality(doc: docx.Document) -> None:
+    """Add DQ strategy, checks, and thresholds."""
+    add_heading(doc, "7. Data Quality Approach", 1)
+    add_body(
+        doc,
+        (
+            "Data quality is implemented as an explicit pipeline concern rather than a downstream audit only. Each stage "
+            "records structured DataQualityResult rows with check name, source table, records checked, records failed, "
+            "pass rate, threshold, status, and run timestamp."
+        ),
+    )
+
+    rows = [
+        ("Completeness", "null_txn_id, null_user_id, missing dimension fields", "Primary identifiers must be present; missing enrichment is flagged."),
+        ("Uniqueness", "duplicate_txn_id and potential duplicate detection", "Duplicate source facts are routed to quarantine or flagged."),
+        ("Validity", "currency whitelist, exchange_rate > 0, rate_hour in 0-23", "Bad currencies and invalid exchange rates do not silently pass."),
+        ("Referential integrity", "orphan_merchant_id, orphan_user_id, missing dimensions", "Left joins preserve facts while warnings identify dimensional gaps."),
+        ("SCD2 integrity", "overlaps, single current version, valid ranges, monotonic starts", "Historical dimensions remain usable for point-in-time enrichment."),
+        ("Anomalies", "exchange-rate deviation, unusual AML patterns", "Configured anomaly tolerances and AML rules surface unusual records."),
+        ("Freshness and SLA", "freshness_max_hours and 4-hour CloudWatch SLA alarm", "Operational monitoring catches stale data and long-running jobs."),
+    ]
+    add_styled_table(doc, ["DQ Dimension", "Examples", "Outcome"], rows, [1.45, 2.35, 3.55], font_size=8.1)
+
+    add_heading(doc, "Configured Thresholds", 2)
+    threshold_rows = [
+        ("null_threshold_pct", "0.0", "No nulls tolerated for required fields."),
+        ("freshness_max_hours", "4", "Maximum source/data freshness age target."),
+        ("anomaly_deviation_pct", "0.10", "Ten percent anomaly deviation threshold."),
+        ("exchange_rate_deviation_pct", "0.10", "Exchange-rate anomaly flag threshold."),
+        ("duplicate_txn_window_seconds", "60", "Potential duplicate transaction lookback window."),
+        ("aml_threshold_usd", "10000", "Large transaction and structuring threshold."),
+        ("structuring_min_txn_count", "3", "Minimum count for structuring detection."),
+        ("structuring_window_hours", "24", "Rolling compliance window for structuring."),
+    ]
+    add_styled_table(doc, ["Config Key", "Value", "Purpose"], threshold_rows, [2.15, 0.85, 4.35], font_size=8.2)
+
+    add_callout(
+        doc,
+        "Quarantine policy",
+        (
+            "The pipeline prefers quarantine over rejection. Invalid rows are written to categorized quarantine paths, "
+            "while DQ metrics preserve a numeric audit trail for every stage."
+        ),
+        COLOR_LIGHT_AMBER,
+        COLOR_AMBER,
+    )
+
+
+def add_features_and_insights(doc: docx.Document) -> None:
+    """Add feature and analytics summary."""
+    add_heading(doc, "8. Fraud Features and Analytics", 1)
+    add_body(
+        doc,
+        (
+            "Stage 4 produces twenty-one fraud and risk signals grouped into rolling velocity, behavioral change, device, "
+            "merchant, user, and corridor features. The implementation uses configured time windows and preserves nulls "
+            "for first-time features where null is semantically correct."
+        ),
+    )
+
+    feature_rows = [
+        ("Velocity", "txn_count_1h, txn_count_24h, txn_count_7d; txn_amount_1h, txn_amount_24h", "Detects bursts, bot-like activity, and high short-window exposure."),
+        ("Merchant/device diversity", "unique_merchants_24h, unique_countries_24h, unique_devices_7d", "Surfaces sudden breadth changes in merchant, geography, or device usage."),
+        ("Behavioral", "time_since_last_txn, amount_vs_avg_30d, is_new_device, is_new_merchant, is_new_country", "Captures user behavior shifts and first-seen entities."),
+        ("Risk indicators", "merchant_risk_score, device risk weights, high_risk_mcc, cross_border_flag", "Combines known risk dimensions with country and MCC signals."),
+        ("Fraud analytics", "fraud_label, anomaly_score, user/device/merchant risk components", "Creates a focused dataset for fraud review and model development."),
+    ]
+    add_styled_table(doc, ["Feature Group", "Representative Features", "Fraud Value"], feature_rows, [1.35, 3.1, 2.9], font_size=8.0)
+
+    add_heading(doc, "SQL Insight Highlights", 2)
+    insight_rows = [
+        ("Daily volume", "14 payments on 2024-01-15 and 14 on 2024-01-16.", "Count was flat; USD volume declined about 7.5 percent on day two."),
+        ("Top corridor", "US -> MX had 4 transactions totaling $37,000.", "Strong remittance corridor requiring careful AML and corridor monitoring."),
+        ("Cross-border risk", "Cross-border average ticket was about 22.6x domestic.", "Cross-border flows had lower success and higher fraud rates in sample labels."),
+        ("Predictive signals", "24h amount, user risk score, and device risk score separated fraud from non-fraud.", "These are the strongest immediate feature candidates for scoring."),
+        ("Structuring alert", "USR-004 made 4 sub-$10k transactions totaling $37,000 in about 5 minutes.", "Detected likely structuring under AML rules."),
+        ("High-risk country", "RU transaction on 2024-01-16 totaled $12,500.", "Ticket size was 5.08x the daily platform average and routed for review."),
+    ]
+    add_styled_table(doc, ["Topic", "Observation", "Interpretation"], insight_rows, [1.35, 2.95, 3.05], font_size=8.0)
+
+
+def add_scalability(doc: docx.Document) -> None:
+    """Add scalability and operations notes."""
+    add_heading(doc, "9. Scalability and Operations", 1)
+    add_body(
+        doc,
+        (
+            "The production sizing target is 50 million transactions per day. The design emphasizes partition pruning, "
+            "small-dimension broadcast joins, bucketing for large user joins, Spark AQE, and CloudWatch SLA monitoring."
+        ),
+    )
+
+    scale_rows = [
+        ("Raw input", "50M txns/day * 1 KB", "About 50 GB raw data per day."),
+        ("Enriched output", "About 3 KB per enriched row before compression", "About 150 GB/day uncompressed; roughly 50 GB/day with Snappy Parquet."),
+        ("Annual storage", "Raw + enriched + rollups", "About 40 TB/year active; budget about 55 TB/year with replication/versioning."),
+        ("Compute", "Stage 4 feature engineering on 20 G.2X Glue workers", "Recommended capacity for 30-day windows; about 45-minute daily run target."),
+        ("SLA", "4-hour job-duration threshold", "CloudWatch SLA alarms trigger when Glue execution exceeds 14,400 seconds."),
+    ]
+    add_styled_table(doc, ["Area", "Assumption", "Estimate / Control"], scale_rows, [1.45, 2.55, 3.35], font_size=8.2)
+
+    add_heading(doc, "Performance Strategy", 2)
+    add_bullets(
+        doc,
+        [
+            "Partition enriched_transactions by txn_date and source_country to align with common daily and corridor filters.",
+            "Partition user_daily_agg and merchant_daily_agg by agg_date for daily rollup queries.",
+            "Bucket enriched transactions and user dimensions by user_id into 256 buckets for user joins and windows.",
+            "Broadcast small dimensions such as merchants and exchange rates to avoid unnecessary large fact shuffles.",
+            "Use sort-merge joins for larger user dimensions and enable Adaptive Query Execution to handle skew.",
+            "Coalesce before writes to reduce small files, while preserving enough parallelism for downstream reads.",
+        ],
+        size=9.2,
+    )
+
+    add_heading(doc, "Operational Controls", 2)
+    ops_rows = [
+        ("Monitoring", "CloudWatch dashboard for Glue job failures and execution time."),
+        ("Alerting", "SNS topic user2-payflow-alerts for job failure, DQ failure, and SLA violations."),
+        ("Backfills", "Run stages independently after clearing affected destination partitions and setting date range overrides."),
+        ("Security", "SSE-S3 encryption, versioned buckets, scoped IAM role, and project-prefixed Glue resources."),
+        ("Catalog", "Crawler updates output tables so Athena can query partitioned final datasets."),
+    ]
+    add_styled_table(doc, ["Control", "Implementation"], ops_rows, [1.35, 6.0], font_size=8.5)
+
+
+def add_submission_checklist(doc: docx.Document) -> None:
+    """Add final checklist and repository documentation inventory."""
+    add_heading(doc, "10. Final Submission Checklist", 1)
+    rows = [
+        ("Pipeline stages", "Complete", "Six idempotent PySpark stages under src/jobs."),
+        ("Reusable libraries", "Complete", "Schemas, DQ engine, SCD2 handler, currency converter, feature engine, and utilities."),
+        ("Configuration", "Complete", "feature_config.yaml plus local and production environment path configs."),
+        ("Testing", "153 passing", "Latest stated suite status: all 153 tests passing."),
+        ("Documentation", "Complete", "Architecture, data dictionary, feature documentation, runbook, scaling analysis, and insights."),
+        ("AWS assets", "Complete", "Glue wrappers, deployment script, Terraform modules, Step Functions state machine, and monitoring resources."),
+        ("Analytics", "Complete", "Q1-Q12 SQL files and result summaries in analysis/."),
+        ("Generated summary", "Complete", "docs/submission_summary.docx."),
+    ]
+    add_styled_table(doc, ["Item", "Status", "Evidence"], rows, [1.7, 1.1, 4.55], font_size=8.4)
+
+    add_heading(doc, "Repository Documentation Included", 2)
+    docs_rows = [
+        ("ARCHITECTURE.md", "System design, data flow, design choices, security, and compliance controls."),
+        ("docs/data_dictionary.md", "Columns, types, partitions, and business rules for the six output datasets."),
+        ("docs/feature_documentation.md", "Fraud feature definitions, formulas, ranges, and interpretation notes."),
+        ("docs/runbook.md", "Local execution, AWS deployment, backfill, troubleshooting, and monitoring guidance."),
+        ("docs/scaling_analysis.md", "Production sizing, storage estimates, DPU plan, partitioning, bucketing, and AQE strategy."),
+        ("analysis/INSIGHTS.md", "Findings from Q1-Q12 analytics queries, including fraud and AML observations."),
+    ]
+    add_styled_table(doc, ["Document", "Purpose"], docs_rows, [2.25, 5.1], font_size=8.4)
+
+    add_callout(
+        doc,
+        "Reviewer note",
+        (
+            "The project is packaged so the reviewer can validate locally with pytest, run stages against sample data, "
+            "or deploy the same code path to Glue using the provided wrappers and deployment scripts."
+        ),
+        COLOR_LIGHT_BLUE,
+        COLOR_BLUE,
+    )
+
+
+def build_document() -> docx.Document:
+    """Build the complete submission summary document."""
+    doc = docx.Document()
+    configure_document(doc)
+
+    add_cover(doc)
+    add_document_map(doc)
+    doc.add_page_break()
+
+    add_executive_summary(doc)
+    add_architecture_overview(doc)
+    doc.add_page_break()
+
+    add_stage_inventory(doc)
+    doc.add_page_break()
+
+    add_design_decisions(doc)
+    doc.add_page_break()
+
+    add_aws_inventory(doc)
+    doc.add_page_break()
+
+    add_run_instructions(doc)
+    doc.add_page_break()
+
+    add_data_quality(doc)
+    doc.add_page_break()
+
+    add_features_and_insights(doc)
+    doc.add_page_break()
+
+    add_scalability(doc)
+    doc.add_page_break()
+
+    add_submission_checklist(doc)
+
+    # Preserve one portrait section only. This avoids renderer-specific issues with mixed geometry.
+    for section in doc.sections:
+        section.start_type = WD_SECTION_START.NEW_PAGE
+
+    return doc
+
+
+def main() -> None:
+    """Generate the DOCX file."""
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    doc = build_document()
+    doc.save(OUTPUT_PATH)
+    LOGGER.info("Generated %s", OUTPUT_PATH)
+
 
 if __name__ == "__main__":
     main()
