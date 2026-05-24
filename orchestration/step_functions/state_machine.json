@@ -1,0 +1,77 @@
+{
+  "Comment": "PayFlow Transaction Analytics Pipeline Orchestration",
+  "StartAt": "Stage1_Ingestion",
+  "States": {
+    "Stage1_Ingestion": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "user2-payflow-stage1-ingestion"
+      },
+      "Next": "Stage1_DQ_Gate"
+    },
+    "Stage1_DQ_Gate": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.dq_pass",
+          "BooleanEquals": true,
+          "Next": "Stage2_Dimensions"
+        }
+      ],
+      "Default": "Alert_DQ_Failure"
+    },
+    "Stage2_Dimensions": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "user2-payflow-stage2-dimensions"
+      },
+      "Next": "Stage3_Enrichment"
+    },
+    "Stage3_Enrichment": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "user2-payflow-stage3-enrichment"
+      },
+      "Next": "Stage4_Features"
+    },
+    "Stage4_Features": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "user2-payflow-stage4-features"
+      },
+      "Next": "Stage5_Aggregation"
+    },
+    "Stage5_Aggregation": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "user2-payflow-stage5-aggregation"
+      },
+      "Next": "Stage6_Output"
+    },
+    "Stage6_Output": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "user2-payflow-stage6-output"
+      },
+      "Next": "Success"
+    },
+    "Alert_DQ_Failure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "arn:aws:sns:us-west-2:058264485695:user2-payflow-alerts",
+        "Message": "PayFlow Data Pipeline Stage 1 Data Quality Checks Failed. Execution Quarantined."
+      },
+      "End": true
+    },
+    "Success": {
+      "Type": "Succeed"
+    }
+  }
+}

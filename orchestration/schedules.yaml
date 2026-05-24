@@ -1,0 +1,7 @@
+pipeline:
+  name: payflow-daily-pipeline
+  schedule: "cron(0 4 * * ? *)"  # Run at 4 AM UTC daily
+  timeout_minutes: 240            # 4 hour SLA
+  retry:
+    max_attempts: 2
+    backoff_seconds: 300
