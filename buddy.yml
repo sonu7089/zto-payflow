@@ -1,9 +1,8 @@
 # Buddy CI/CD pipeline for ZTO PayFlow (GCS-only deployment)
 # Before activating in Buddy:
-#   1. Connect your Google Cloud integration in Buddy Workspace/Project settings.
-#   2. Replace <YOUR_BUDDY_GCP_INTEGRATION> and <YOUR_GCP_PROJECT_ID> below
-#      (or configure them in the Buddy visual UI after importing).
-#   3. Set project environment variable GCS_BUCKET to your bucket name.
+#   1. Connect your Google Cloud integration (ID: google-cloud) in Buddy.
+#   2. Set project environment variable GCS_BUCKET = testproject-f72b6.appspot.com
+#      (or edit bucket_name directly in the Buddy visual UI).
 - pipeline: "PayFlow CI/CD (GCS)"
   on: "EVENT"
   events:
@@ -48,8 +47,8 @@
 
     - action: "Upload Artifacts & Coverage to GCS"
       type: "GOOGLE_CLOUD_STORAGE"
-      integration: "<YOUR_BUDDY_GCP_INTEGRATION>"
-      application_name: "<YOUR_GCP_PROJECT_ID>"
+      integration: "google-cloud"
+      application_name: "testproject-f72b6"
       bucket_name: "$GCS_BUCKET"
       input_type: "BUILD_ARTIFACTS"
       local_path: "/dist"
