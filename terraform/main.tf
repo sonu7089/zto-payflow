@@ -13,16 +13,16 @@ module "s3" {
 }
 
 module "glue" {
-  source       = "./modules/glue"
-  prefix       = var.prefix
-  raw_bucket   = module.s3.raw_bucket_id
-  staged_bucket= module.s3.staged_bucket_id
-  output_bucket= module.s3.output_bucket_id
-  role_arn     = module.iam.glue_role_arn
+  source        = "./modules/glue"
+  prefix        = var.prefix
+  raw_bucket    = module.s3.raw_bucket_id
+  staged_bucket = module.s3.staged_bucket_id
+  output_bucket = module.s3.output_bucket_id
+  role_arn      = module.iam.glue_role_arn
 }
 
 module "monitoring" {
-  source        = "./modules/monitoring"
-  prefix        = var.prefix
+  source         = "./modules/monitoring"
+  prefix         = var.prefix
   glue_job_names = module.glue.job_names
 }

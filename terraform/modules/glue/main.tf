@@ -68,7 +68,7 @@ resource "aws_glue_catalog_table" "user_daily_agg" {
   name          = "user_daily_agg"
   database_name = aws_glue_catalog_database.payflow.name
   table_type    = "EXTERNAL_TABLE"
-  parameters = { "classification" = "parquet" }
+  parameters    = { "classification" = "parquet" }
   storage_descriptor {
     location      = "s3://${var.output_bucket}/user_daily_agg"
     input_format  = "org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat"
@@ -93,7 +93,7 @@ resource "aws_glue_catalog_table" "merchant_daily_agg" {
   name          = "merchant_daily_agg"
   database_name = aws_glue_catalog_database.payflow.name
   table_type    = "EXTERNAL_TABLE"
-  parameters = { "classification" = "parquet" }
+  parameters    = { "classification" = "parquet" }
   storage_descriptor {
     location      = "s3://${var.output_bucket}/merchant_daily_agg"
     input_format  = "org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat"
@@ -118,7 +118,7 @@ resource "aws_glue_catalog_table" "fraud_analytics" {
   name          = "fraud_analytics"
   database_name = aws_glue_catalog_database.payflow.name
   table_type    = "EXTERNAL_TABLE"
-  parameters = { "classification" = "parquet" }
+  parameters    = { "classification" = "parquet" }
   storage_descriptor {
     location      = "s3://${var.output_bucket}/fraud_analytics"
     input_format  = "org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat"
@@ -143,7 +143,7 @@ resource "aws_glue_catalog_table" "compliance_aml" {
   name          = "compliance_aml"
   database_name = aws_glue_catalog_database.payflow.name
   table_type    = "EXTERNAL_TABLE"
-  parameters = { "classification" = "parquet" }
+  parameters    = { "classification" = "parquet" }
   storage_descriptor {
     location      = "s3://${var.output_bucket}/compliance/aml_suspicious_activity"
     input_format  = "org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat"
@@ -164,7 +164,7 @@ resource "aws_glue_catalog_table" "data_quality_metrics" {
   name          = "data_quality_metrics"
   database_name = aws_glue_catalog_database.payflow.name
   table_type    = "EXTERNAL_TABLE"
-  parameters = { "classification" = "parquet" }
+  parameters    = { "classification" = "parquet" }
   storage_descriptor {
     location      = "s3://${var.output_bucket}/compliance/data_quality_metrics"
     input_format  = "org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat"
@@ -185,8 +185,8 @@ resource "aws_glue_job" "stage1" {
   name     = "${var.prefix}-payflow-stage1-ingestion"
   role_arn = var.role_arn
 
-  glue_version = "4.0"
-  worker_type  = "G.2X"
+  glue_version      = "4.0"
+  worker_type       = "G.2X"
   number_of_workers = 2
 
   command {
@@ -203,8 +203,8 @@ resource "aws_glue_job" "stage2" {
   name     = "${var.prefix}-payflow-stage2-dimensions"
   role_arn = var.role_arn
 
-  glue_version = "4.0"
-  worker_type  = "G.2X"
+  glue_version      = "4.0"
+  worker_type       = "G.2X"
   number_of_workers = 2
 
   command {
@@ -221,8 +221,8 @@ resource "aws_glue_job" "stage3" {
   name     = "${var.prefix}-payflow-stage3-enrichment"
   role_arn = var.role_arn
 
-  glue_version = "4.0"
-  worker_type  = "G.2X"
+  glue_version      = "4.0"
+  worker_type       = "G.2X"
   number_of_workers = 2
 
   command {
@@ -239,8 +239,8 @@ resource "aws_glue_job" "stage4" {
   name     = "${var.prefix}-payflow-stage4-features"
   role_arn = var.role_arn
 
-  glue_version = "4.0"
-  worker_type  = "G.2X"
+  glue_version      = "4.0"
+  worker_type       = "G.2X"
   number_of_workers = 4 # Feature engineering is compute intensive
 
   command {
@@ -257,8 +257,8 @@ resource "aws_glue_job" "stage5" {
   name     = "${var.prefix}-payflow-stage5-aggregation"
   role_arn = var.role_arn
 
-  glue_version = "4.0"
-  worker_type  = "G.2X"
+  glue_version      = "4.0"
+  worker_type       = "G.2X"
   number_of_workers = 2
 
   command {
@@ -275,8 +275,8 @@ resource "aws_glue_job" "stage6" {
   name     = "${var.prefix}-payflow-stage6-output"
   role_arn = var.role_arn
 
-  glue_version = "4.0"
-  worker_type  = "G.2X"
+  glue_version      = "4.0"
+  worker_type       = "G.2X"
   number_of_workers = 2
 
   command {
