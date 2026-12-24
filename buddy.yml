@@ -10,6 +10,19 @@
       refs:
         - "refs/heads/main"
   actions:
+    - action: "Validate Terraform IaC"
+      type: "BUILD"
+      docker_image_name: "hashicorp/terraform"
+      docker_image_tag: "1.8"
+      reset_entrypoint: true
+      working_directory: "/buddy/zto-payflow"
+      shell: "SH"
+      commands: |-
+        cd terraform
+        terraform init -backend=false
+        terraform validate
+        terraform fmt -check -diff -recursive
+
     - action: "Run PySpark Tests & Coverage"
       type: "BUILD"
       docker_image_name: "library/python"
@@ -27,18 +40,6 @@
         export PATH="$JAVA_HOME/bin:$PATH"
         pip install -q -r requirements.txt
         pytest -m "not aws and not gcs" --cov=src --cov-report=term-missing --cov-report=html:dist/coverage
-
-    - action: "Validate Terraform IaC"
-      type: "BUILD"
-      docker_image_name: "hashicorp/terraform"
-      docker_image_tag: "1.8"
-      working_directory: "/buddy/zto-payflow"
-      shell: "SH"
-      commands: |-
-        cd terraform
-        terraform fmt -check -recursive
-        terraform init -backend=false
-        terraform validate
 
     - action: "Package Pipeline Artifact"
       type: "BUILD"
