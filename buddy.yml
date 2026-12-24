@@ -13,16 +13,16 @@
     - action: "Run PySpark Tests & Coverage"
       type: "BUILD"
       docker_image_name: "library/python"
-      docker_image_tag: "3.11-slim"
+      docker_image_tag: "3.11-slim-bookworm"
       shell: "BASH"
       volume_mappings:
         - "/root/.cache/pip:/root/.cache/pip"
       setup_commands: |-
         apt-get update -qq && apt-get install -y --no-install-recommends openjdk-17-jre-headless procps && rm -rf /var/lib/apt/lists/*
-        pip install -r requirements.txt
       commands: |-
         export JAVA_HOME=$(dirname $(dirname $(readlink -f $(which java))))
         export PATH="$JAVA_HOME/bin:$PATH"
+        pip install -q -r requirements.txt
         pytest -m "not aws and not gcs" --cov=src --cov-report=term-missing --cov-report=html:dist/coverage
 
     - action: "Validate Terraform IaC"
