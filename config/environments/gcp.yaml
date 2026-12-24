@@ -1,0 +1,10 @@
+mode: gcs
+# Bucket name can be overridden at runtime with the GCS_BUCKET env var.
+gcs_bucket: payflow-pipeline-gcs
+paths:
+  raw: gs://payflow-pipeline-gcs/raw
+  staged: gs://payflow-pipeline-gcs/staged
+  output: gs://payflow-pipeline-gcs/output
+  quarantine: gs://payflow-pipeline-gcs/quarantine
+  artifacts: gs://payflow-pipeline-gcs/artifacts
+  reports: gs://payflow-pipeline-gcs/reports

@@ -1,0 +1,58 @@
+# Buddy CI/CD pipeline for ZTO PayFlow (GCS-only deployment)
+# Before activating in Buddy:
+#   1. Connect your Google Cloud integration in Buddy Workspace/Project settings.
+#   2. Replace <YOUR_BUDDY_GCP_INTEGRATION> and <YOUR_GCP_PROJECT_ID> below
+#      (or configure them in the Buddy visual UI after importing).
+#   3. Set project environment variable GCS_BUCKET to your bucket name.
+- pipeline: "PayFlow CI/CD (GCS)"
+  on: "EVENT"
+  events:
+    - type: "PUSH"
+      refs:
+        - "refs/heads/main"
+  actions:
+    - action: "Run PySpark Tests & Coverage"
+      type: "BUILD"
+      docker_image_name: "library/python"
+      docker_image_tag: "3.11-slim"
+      shell: "BASH"
+      volume_mappings:
+        - "/root/.cache/pip:/root/.cache/pip"
+      setup_commands: |-
+        apt-get update -qq && apt-get install -y --no-install-recommends openjdk-17-jre-headless procps && rm -rf /var/lib/apt/lists/*
+        pip install -r requirements.txt
+      commands: |-
+        export JAVA_HOME=$(dirname $(dirname $(readlink -f $(which java))))
+        export PATH="$JAVA_HOME/bin:$PATH"
+        pytest -m "not aws and not gcs" --cov=src --cov-report=term-missing --cov-report=html:dist/coverage
+
+    - action: "Validate Terraform IaC"
+      type: "BUILD"
+      docker_image_name: "hashicorp/terraform"
+      docker_image_tag: "1.8"
+      shell: "SH"
+      commands: |-
+        cd terraform
+        terraform fmt -check -recursive
+        terraform init -backend=false
+        terraform validate
+
+    - action: "Package Pipeline Artifact"
+      type: "BUILD"
+      docker_image_name: "library/python"
+      docker_image_tag: "3.11-slim"
+      shell: "BASH"
+      commands: |-
+        python scripts/package_artifact.py --output-dir dist
+        ls -lh dist/
+
+    - action: "Upload Artifacts & Coverage to GCS"
+      type: "GOOGLE_CLOUD_STORAGE"
+      integration: "<YOUR_BUDDY_GCP_INTEGRATION>"
+      application_name: "<YOUR_GCP_PROJECT_ID>"
+      bucket_name: "$GCS_BUCKET"
+      input_type: "BUILD_ARTIFACTS"
+      local_path: "/dist"
+      remote_path: "/payflow"
+      public_access: false
+      cache_control: "no-cache"

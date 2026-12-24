@@ -1,6 +1,5 @@
 import os
 import pytest
-import boto3
 from config.aws_config import S3_BUCKET, resource_name, glue_db_name
 from src.lib.utils import get_paths
 
@@ -10,8 +9,10 @@ def test_resource_name_prefix():
     assert resource_name("my-job") == "user2-my-job"
     assert glue_db_name("my_db") == "user2_my_db"
 
+@pytest.mark.aws
 def test_s3_bucket_exists():
     """Validates S3 bucket exists and is accessible using the interview profile."""
+    boto3 = pytest.importorskip("boto3")
     session = boto3.Session(profile_name="interview")
     s3 = session.client("s3")
     try:
@@ -22,8 +23,10 @@ def test_s3_bucket_exists():
         print(f"Error checking bucket: {e}")
     assert bucket_exists, f"S3 bucket '{S3_BUCKET}' does not exist or is not accessible."
 
+@pytest.mark.aws
 def test_raw_data_uploaded():
     """Validates all 6 raw source datasets are successfully uploaded to S3."""
+    boto3 = pytest.importorskip("boto3")
     session = boto3.Session(profile_name="interview")
     s3 = session.client("s3")
     

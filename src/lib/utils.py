@@ -6,7 +6,7 @@ def get_config(env: str = "local") -> dict:
     """Loads and merges the feature configuration and environment-specific configuration.
     
     Args:
-        env: The environment name (e.g. 'local', 'production').
+        env: The environment name (e.g. 'local', 'production', 'gcp').
         
     Returns:
         dict: The merged configuration dictionary.
@@ -111,20 +111,30 @@ def get_paths(mode: str) -> dict:
     """Returns the paths configuration for the specified execution mode.
     
     Args:
-        mode: The execution mode ('local' or 'glue').
+        mode: The execution mode ('local', 'glue', or 'gcs').
         
     Returns:
-        dict: A dictionary of paths containing 'raw', 'staged', 'output', and 'quarantine'.
+        dict: A dictionary of paths containing 'raw', 'staged', 'output', and 'quarantine'
+              (plus 'artifacts' and 'reports' in 'gcs' mode).
         
     Raises:
-        ValueError: If mode is not 'local' or 'glue'.
+        ValueError: If mode is not 'local', 'glue', or 'gcs'.
     """
     if mode == "local":
         config = get_config("local")
     elif mode == "glue":
         config = get_config("production")
+    elif mode == "gcs":
+        config = get_config("gcp")
+        bucket_override = os.environ.get("GCS_BUCKET", "").strip()
+        if bucket_override:
+            default_bucket = config.get("gcs_bucket", "payflow-pipeline-gcs")
+            return {
+                k: v.replace(f"gs://{default_bucket}/", f"gs://{bucket_override}/", 1)
+                for k, v in config["paths"].items()
+            }
     else:
-        raise ValueError(f"Unknown mode: {mode}. Must be 'local' or 'glue'.")
+        raise ValueError(f"Unknown mode: {mode}. Must be 'local', 'glue', or 'gcs'.")
         
     return config["paths"]
 

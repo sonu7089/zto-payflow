@@ -8,9 +8,13 @@ __pycache__/
 *.tfstate
 *.tfstate.backup
 .coverage
+htmlcov/
+dist/
 src.zip
 
 # Credentials
 user2_credentials.csv
 user2_credentials.txt
 *credentials*
+gcp-key*.json
+*service-account*.json

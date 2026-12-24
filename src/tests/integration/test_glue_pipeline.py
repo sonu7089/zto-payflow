@@ -1,9 +1,12 @@
 import time
-import boto3
 import pytest
+
+pytestmark = pytest.mark.aws
+
 
 @pytest.fixture(scope="session")
 def aws_session():
+    boto3 = pytest.importorskip("boto3")
     return boto3.Session(profile_name="interview")
 
 @pytest.fixture(scope="session")
